@@ -8,9 +8,9 @@
   STEP / STP viewer powered by Online 3D Viewer (MIT licence) — https://github.com/kovacsv/Online3DViewer
 
   HOW TO SHOW YOUR OWN MODEL
-  1) Upload your .step file to the same folder as this page (e.g. public_html/models/part.step)
-  2) Either set MODEL_URL below, OR link to this page with ?model=models/part.step
-     e.g.  https://yoursite.com/step-viewer.html?model=models/part.step
+  1) Upload your .step files to the same repository as this page
+  2) On GitHub Pages every .step file is listed automatically. Link to one with ?model=part.step
+     e.g.  https://manmadeproducts.github.io/REPO-NAME/?model=DART%20MINI.step
   Visitors can also drag-and-drop or pick their own .step file (it never leaves their computer).
 -->
 <script src="https://cdn.jsdelivr.net/npm/online-3d-viewer@0.18.0/build/engine/o3dv.min.js"></script>
@@ -45,14 +45,13 @@
 </div>
 
 <script>
-  // ▼ Your models. Use full links to where each .step file is hosted.
-  //   The first one loads automatically. Leave the list empty to just show drag-and-drop.
+  // ▼ Leave this list EMPTY on GitHub Pages: every .step/.stp file in the repository
+  //   is found automatically. Only fill it in to choose your own names or order.
   const MODELS = [
     // { name: "GORDO-6-RED",  url: "https://YOUR-HOST/models/GORDO-6-RED.step" },
     // { name: "GORDO-8-BLK",  url: "https://YOUR-HOST/models/GORDO-8-BLK.step" },
     // { name: "DART STAND",   url: "https://YOUR-HOST/models/DART.step" },
   ];
-  const MODEL_URL = MODELS.length ? MODELS[0].url : "";
 
   const viewerEl = document.getElementById('viewer');
   const overlay  = document.getElementById('overlay');
@@ -73,7 +72,7 @@
   function loadUrl(url) {
     setOverlay(loadingMsg);
     const m = MODELS.find(x => x.url === url);
-    document.getElementById('title').textContent = m ? m.name : decodeURIComponent(url.split('/').pop().split('?')[0]);
+    document.getElementById('title').textContent = m ? m.name : niceName(url.split('/').pop().split('?')[0]);
     viewer.LoadModelFromUrlList([url]);
   }
   function loadFiles(files) {
@@ -83,15 +82,48 @@
     viewer.LoadModelFromFileList(Array.from(files));
   }
 
-  // Initial model: ?model=... beats MODEL_URL
+  // Initial model: ?model=... beats the first in the list
   const pick = document.getElementById('pick');
-  if (MODELS.length > 1) {
-    pick.hidden = false;
-    MODELS.forEach(m => pick.add(new Option(m.name, m.url)));
-    pick.onchange = () => loadUrl(pick.value);
+
+  function niceName(file) {
+    return decodeURIComponent(file).replace(/\.(step|stp)$/i, '').replace(/_/g, ' ').trim();
   }
-  const startUrl = new URLSearchParams(location.search).get('model') || MODEL_URL;
-  startUrl ? loadUrl(startUrl) : setOverlay(idleMsg);
+
+  // When hosted on GitHub Pages, list every .step/.stp file in the repository automatically.
+  async function findModelsOnGitHub() {
+    const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
+    if (!m) return [];
+    const owner = m[1];
+    const repo = location.pathname.split('/').filter(Boolean)[0] || (owner + '.github.io');
+    try {
+      let r;
+      for (const branch of ['main', 'master', 'gh-pages']) {
+        r = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`);
+        if (r.ok) break;
+      }
+      if (!r.ok) return [];
+      const data = await r.json();
+      return (data.tree || [])
+        .filter(f => f.type === 'blob' && /\.(step|stp)$/i.test(f.path))
+        .map(f => ({ name: niceName(f.path.split('/').pop()),
+                     url: f.path.split('/').map(encodeURIComponent).join('/') }))
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    } catch (e) { return []; }
+  }
+
+  async function start() {
+    if (!MODELS.length) MODELS.push(...await findModelsOnGitHub());
+    if (MODELS.length > 1) {
+      pick.hidden = false;
+      MODELS.forEach(m => pick.add(new Option(m.name, m.url)));
+      pick.onchange = () => loadUrl(pick.value);
+    }
+    const q = new URLSearchParams(location.search).get('model');
+    const first = q || (MODELS.length ? MODELS[0].url : '');
+    if (q) { const hit = MODELS.find(x => decodeURIComponent(x.url) === decodeURIComponent(q)); if (hit) pick.value = hit.url; }
+    first ? loadUrl(first) : setOverlay(idleMsg);
+  }
+  start();
 
   document.getElementById('file').addEventListener('change', e => loadFiles(e.target.files));
   ['dragenter','dragover'].forEach(ev => viewerEl.addEventListener(ev, e => { e.preventDefault(); viewerEl.classList.add('drag'); }));
