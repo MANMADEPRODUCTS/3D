@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Manmade Products – 3D Model Viewer</title>
+<!--
+  STEP / STP viewer powered by Online 3D Viewer (MIT licence) — https://github.com/kovacsv/Online3DViewer
+
+  HOW TO SHOW YOUR OWN MODEL
+  1) Upload your .step file to the same folder as this page (e.g. public_html/models/part.step)
+  2) Either set MODEL_URL below, OR link to this page with ?model=models/part.step
+     e.g.  https://yoursite.com/step-viewer.html?model=models/part.step
+  Visitors can also drag-and-drop or pick their own .step file (it never leaves their computer).
+-->
+<script src="https://cdn.jsdelivr.net/npm/online-3d-viewer@0.18.0/build/engine/o3dv.min.js"></script>
+<style>
+  :root { --accent:#293544; --bg:#f4f5f7; --text:#1f2937; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--text); background:var(--bg); }
+  .wrap { display:flex; flex-direction:column; height:100%; }
+  .bar { color:#fff; background:#293544 !important; display:flex; gap:8px; align-items:center; padding:8px 12px; background:#fff; border-bottom:1px solid #e5e7eb; flex-wrap:wrap; }
+  .bar .title { font-weight:600; margin-right:auto; }
+  select, button, label.btn { font:inherit; font-size:14px; padding:6px 12px; border:1px solid #d1d5db; border-radius:6px; background:#fff; cursor:pointer; }
+  button:hover, label.btn:hover { border-color:var(--accent); color:var(--accent); }
+  #viewer { position:relative; flex:1; min-height:300px; }
+  #overlay { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; text-align:center; padding:20px; pointer-events:none; color:#6b7280; }
+  #viewer.drag { outline:3px dashed var(--accent); outline-offset:-10px; }
+  .spinner { width:36px; height:36px; border:4px solid #d1d5db; border-top-color:var(--accent); border-radius:50%; animation:spin 1s linear infinite; margin:0 auto 10px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .hint { font-size:12px; color:#6b7280; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span class="title" id="title">Manmade Products · 3D Viewer</span>
+    <select id="pick" hidden></select>
+    <label class="btn">Open STEP file<input id="file" type="file" accept=".step,.stp,.STEP,.STP" hidden></label>
+    <button id="fit" type="button">Fit view</button>
+    <button id="edges" type="button">Edges: on</button>
+    <button id="full" type="button">Full screen</button>
+  </div>
+  <div id="viewer"><div id="overlay"></div></div>
+</div>
+
+<script>
+  // ▼ Your models. Use full links to where each .step file is hosted.
+  //   The first one loads automatically. Leave the list empty to just show drag-and-drop.
+  const MODELS = [
+    // { name: "GORDO-6-RED",  url: "https://YOUR-HOST/models/GORDO-6-RED.step" },
+    // { name: "GORDO-8-BLK",  url: "https://YOUR-HOST/models/GORDO-8-BLK.step" },
+    // { name: "DART STAND",   url: "https://YOUR-HOST/models/DART.step" },
+  ];
+  const MODEL_URL = MODELS.length ? MODELS[0].url : "";
+
+  const viewerEl = document.getElementById('viewer');
+  const overlay  = document.getElementById('overlay');
+  let showEdges = true;
+
+  function setOverlay(html) { overlay.innerHTML = html; overlay.style.display = html ? 'flex' : 'none'; }
+  const idleMsg = '<div>Drag &amp; drop a <b>.step</b> / <b>.stp</b> file here<br><span class="hint">or click “Open STEP file”. Drag to rotate · scroll to zoom · right-drag to pan</span></div>';
+  const loadingMsg = '<div><div class="spinner"></div>Loading model… large STEP files can take a little while.</div>';
+
+  const viewer = new OV.EmbeddedViewer(viewerEl, {
+    backgroundColor: new OV.RGBAColor(244, 245, 247, 255),
+    defaultColor: new OV.RGBColor(170, 178, 190),
+    edgeSettings: new OV.EdgeSettings(true, new OV.RGBColor(40, 40, 40), 1),
+    onModelLoaded: () => setOverlay(''),
+    onModelLoadFailed: () => setOverlay('<div>⚠️ Couldn’t load that model.<br><span class="hint">Check the file path, and that it is a valid .step / .stp file.</span></div>')
+  });
+
+  function loadUrl(url) {
+    setOverlay(loadingMsg);
+    const m = MODELS.find(x => x.url === url);
+    document.getElementById('title').textContent = m ? m.name : decodeURIComponent(url.split('/').pop().split('?')[0]);
+    viewer.LoadModelFromUrlList([url]);
+  }
+  function loadFiles(files) {
+    if (!files || !files.length) return;
+    setOverlay(loadingMsg);
+    document.getElementById('title').textContent = files[0].name;
+    viewer.LoadModelFromFileList(Array.from(files));
+  }
+
+  // Initial model: ?model=... beats MODEL_URL
+  const pick = document.getElementById('pick');
+  if (MODELS.length > 1) {
+    pick.hidden = false;
+    MODELS.forEach(m => pick.add(new Option(m.name, m.url)));
+    pick.onchange = () => loadUrl(pick.value);
+  }
+  const startUrl = new URLSearchParams(location.search).get('model') || MODEL_URL;
+  startUrl ? loadUrl(startUrl) : setOverlay(idleMsg);
+
+  document.getElementById('file').addEventListener('change', e => loadFiles(e.target.files));
+  ['dragenter','dragover'].forEach(ev => viewerEl.addEventListener(ev, e => { e.preventDefault(); viewerEl.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev => viewerEl.addEventListener(ev, e => { e.preventDefault(); viewerEl.classList.remove('drag'); }));
+  viewerEl.addEventListener('drop', e => loadFiles(e.dataTransfer.files));
+
+  document.getElementById('fit').onclick = () => {
+    const v = viewer.GetViewer();
+    if (v && viewer.GetModel()) v.FitSphereToWindow(v.GetBoundingSphere(() => true), true);
+  };
+  document.getElementById('edges').onclick = (e) => {
+    showEdges = !showEdges;
+    e.target.textContent = 'Edges: ' + (showEdges ? 'on' : 'off');
+    const v = viewer.GetViewer();
+    if (v) v.SetEdgeSettings(new OV.EdgeSettings(showEdges, new OV.RGBColor(40, 40, 40), 1));
+  };
+  document.getElementById('full').onclick = () => {
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.();
+  };
+</script>
+</body>
+</html>
